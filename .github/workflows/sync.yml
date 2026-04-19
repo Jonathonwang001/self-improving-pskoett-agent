@@ -1,0 +1,81 @@
+name: Sync Upstream
+
+on:
+  schedule:
+    - cron: '0 3 * * 0'   # Weekly Sunday 03:00 UTC
+  workflow_dispatch:          # Manual trigger
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch upstream
+        run: |
+          git remote add upstream https://github.com/pskoett/pskoett-ai-skills.git
+          git fetch upstream main --depth=1
+
+      - name: Extract self-improvement skill
+        run: |
+          # Get only the skills/self-improvement/ directory from upstream
+          UPSTREAM_SHA=$(git rev-parse upstream/main)
+          echo "Upstream main SHA: $UPSTREAM_SHA"
+          curl -sL "https://api.github.com/repos/pskoett/pskoett-ai-skills/git/trees/main?recursive=1" \
+            | python3 -c "
+import sys,json,subprocess
+d=json.load(sys.stdin)
+files=[f for f in d['tree'] if f['path'].startswith('skills/self-improvement/')]
+print(f'Found {len(files)} files to sync')
+for f in files:
+    print(f['path'])
+"
+
+      - name: Sync files from upstream
+        run: |
+          # Download each file from upstream
+          mkdir -p /tmp/upstream-si
+          for path in SKILL.md assets/ hooks/ references/ scripts/; do
+            url="https://raw.githubusercontent.com/pskoett/pskoett-ai-skills/main/skills/self-improvement/${path}"
+            if [[ "$path" == */ ]]; then
+              # directory - create it
+              mkdir -p "/tmp/upstream-si/${path}"
+            else
+              curl -sL "$url" -o "/tmp/upstream-si/${path}" && echo "Downloaded: $path"
+            fi
+          done
+          
+          # Copy files (overwrite local with upstream)
+          cp -r /tmp/upstream-si/* ./
+          echo "--- Files after sync ---"
+          find . -not -path './.git/*' -type f | sort
+
+      - name: Check for changes
+        id: changes
+        run: |
+          if git diff --quiet HEAD; then
+            echo "CHANGES=false" >> $GITHUB_OUTPUT
+            echo "No changes from upstream."
+          else
+            echo "CHANGES=true" >> $GITHUB_OUTPUT
+            git add -A
+            echo "Changes detected:"
+            git diff --stat
+          fi
+
+      - name: Create PR if changes
+        if: steps.changes.outputs.CHANGES == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: sync/upstream
+          title: "Sync: Update from pskoett/pskoett-ai-skills"
+          body: "Auto-created PR to sync skills/self-improvement/ from upstream.
+
+Upstream: https://github.com/pskoett/pskoett-ai-skills
+Please review changes and merge."
+          base: main
+          commit-message: "chore: sync with upstream pskoett/pskoett-ai-skills"
