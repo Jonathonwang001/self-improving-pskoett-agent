@@ -2,7 +2,7 @@ name: Sync Upstream
 
 on:
   schedule:
-    - cron: '0 3 * * 0'   # Weekly Sunday 03:00 UTC
+    - cron: '0 3 1 * *'   # Monthly 1st 03:00 UTC (=北京时间11:00)
   workflow_dispatch:          # Manual trigger
 
 jobs:
